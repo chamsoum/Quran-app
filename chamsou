@@ -1,0 +1,687 @@
+import SwiftUI
+
+struct ContentView: View {
+    @State private var selectedTab = 0
+    @State private var isLiked = false
+    @State private var bagItems: [BagItem] = []
+    @State private var showPaymentOptions = false
+    @State private var pendingFruitToAdd: Fruit? = nil
+    
+    @State private var showCardEntry = false
+    @State private var cardHolder = ""
+    @State private var cardNumber = ""
+    @State private var cardExpiry = ""
+    @State private var cardCVV = ""
+    
+    var body: some View {
+        TabView(selection: $selectedTab) {
+            // Home Tab
+            NavigationView {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        // Header
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("Fructus")
+                                    .font(.largeTitle)
+                                    .fontWeight(.bold)
+                                    .foregroundColor(.green)
+                                
+                                Text("Fresh fruits delivered")
+                                    .font(.subheadline)
+                                    .foregroundColor(.gray)
+                            }
+                            
+                            Spacer()
+                            
+                            // Profile Image
+                            NavigationLink(destination: ProfileView()) {
+                                Image(systemName: "person.circle.fill")
+                                    .resizable()
+                                    .frame(width: 40, height: 40)
+                                    .foregroundColor(.green)
+                            }
+                        }
+                        .padding(.horizontal)
+                        
+                        // Featured Section
+                        VStack(alignment: .leading) {
+                            Text("Featured")
+                                .font(.title2)
+                                .fontWeight(.semibold)
+                                .padding(.horizontal)
+                            
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 15) {
+                                    ForEach(featuredFruits) { fruit in
+                                        FeaturedFruitCard(fruit: fruit)
+                                    }
+                                }
+                                .padding(.horizontal)
+                            }
+                        }
+                        
+                        // All Fruits
+                        VStack(alignment: .leading) {
+                            Text("All Fruits")
+                                .font(.title2)
+                                .fontWeight(.semibold)
+                                .padding(.horizontal)
+                            
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 15) {
+                                ForEach(allFruits) { fruit in
+                                    FruitCard(fruit: fruit, isLiked: $isLiked) { selectedFruit in
+                                        pendingFruitToAdd = selectedFruit
+                                        showPaymentOptions = true
+                                    }
+                                }
+                            }
+                            .padding(.horizontal)
+                        }
+                        .confirmationDialog("Choose Payment Method", isPresented: $showPaymentOptions, presenting: pendingFruitToAdd) { fruit in
+                            Button("Apple Pay") {
+                                showCardEntry = true
+                            }
+                            Button("Visa") {
+                                showCardEntry = true
+                            }
+                            Button("MasterCard") {
+                                showCardEntry = true
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        } message: { fruit in
+                            Text("Add \(fruit.name) to bag with:")
+                        }
+                    }
+                    .padding(.vertical)
+                }
+                .navigationBarHidden(true)
+            }
+            .tabItem {
+                Image(systemName: "house.fill")
+                Text("Home")
+            }
+            .tag(0)
+            
+            // Bag Tab
+            NavigationView {
+                BagView(bagItems: $bagItems)
+            }
+            .tabItem {
+                Image(systemName: "bag.fill")
+                Text("Bag")
+            }
+            .tag(1)
+            
+            // Profile Tab
+            NavigationView {
+                ProfileView()
+            }
+            .tabItem {
+                Image(systemName: "person.fill")
+                Text("Profile")
+            }
+            .tag(2)
+        }
+        .accentColor(.green)
+        .sheet(isPresented: $showCardEntry) {
+            if let fruit = pendingFruitToAdd {
+                CardEntryView(
+                    cardHolder: $cardHolder,
+                    cardNumber: $cardNumber,
+                    cardExpiry: $cardExpiry,
+                    cardCVV: $cardCVV,
+                    onCancel: {
+                        showCardEntry = false
+                    },
+                    onConfirm: {
+                        addFruitToBag(fruit)
+                        // reset and dismiss
+                        cardHolder = ""
+                        cardNumber = ""
+                        cardExpiry = ""
+                        cardCVV = ""
+                        showCardEntry = false
+                    }
+                )
+            }
+        }
+    }
+    
+    private func addFruitToBag(_ fruit: Fruit) {
+        
+        let newId = (bagItems.map { $0.id }.max() ?? 0) + 1
+        let item = BagItem(id: newId, name: fruit.name, price: fruit.price, image: fruit.name.lowercased(), quantity: 1, emoji: fruit.emoji)
+        bagItems.append(item)
+    }
+}
+
+struct BagView: View {
+    @Binding var bagItems: [BagItem]
+    @State private var showConfirmation = false
+    
+    var totalPrice: Double {
+        bagItems.reduce(0) { $0 + ($1.price * Double($1.quantity)) }
+    }
+    
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                // Header
+                HStack {
+                    Text("My Bag")
+                        .font(.largeTitle)
+                        .fontWeight(.bold)
+                    
+                    Spacer()
+                    
+                    Text("\(bagItems.count) items")
+                        .foregroundColor(.gray)
+                }
+                .padding(.horizontal)
+                .padding(.top)
+                
+                // Bag Items
+                ForEach(bagItems) { item in
+                    BagItemRow(item: item, onQuantityChange: { newQuantity in
+                        if let index = bagItems.firstIndex(where: { $0.id == item.id }) {
+                            bagItems[index].quantity = newQuantity
+                        }
+                    }, onRemove: {
+                        bagItems.removeAll { $0.id == item.id }
+                    })
+                }
+                
+                // Summary
+                VStack(spacing: 15) {
+                    HStack {
+                        Text("Subtotal")
+                        Spacer()
+                        Text("$\(totalPrice, specifier: "%.2f")")
+                    }
+                    
+                    HStack {
+                        Text("Delivery")
+                        Spacer()
+                        Text("FREE")
+                            .foregroundColor(.green)
+                    }
+                    
+                    Divider()
+                    
+                    HStack {
+                        Text("Total")
+                            .fontWeight(.semibold)
+                        Spacer()
+                        Text("$\(totalPrice, specifier: "%.2f")")
+                            .fontWeight(.semibold)
+                    }
+                }
+                .padding()
+                .background(Color(.systemGray6))
+                .cornerRadius(12)
+                .padding(.horizontal)
+                
+                // Checkout Button
+                Button(action: {
+                    showConfirmation = true
+                }) {
+                    Text("Checkout")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(Color.green)
+                        .cornerRadius(12)
+                        .padding(.horizontal)
+                }
+                .padding(.top)
+            }
+            .padding(.vertical)
+        }
+        .navigationBarHidden(true)
+        .alert(isPresented: $showConfirmation) {
+            Alert(
+                title: Text("Order Confirmed"),
+                message: Text("Your order of $\(totalPrice, specifier: "%.2f") has been placed!"),
+                dismissButton: .default(Text("OK"))
+            )
+        }
+    }
+}
+
+struct BagItemRow: View {
+    let item: BagItem
+    let onQuantityChange: (Int) -> Void
+    let onRemove: () -> Void
+    
+    var body: some View {
+        HStack(spacing: 15) {
+            // Fruit icon
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.green.opacity(0.15))
+                .frame(width: 80, height: 80)
+                .overlay(
+                    Text(item.emoji)
+                        .font(.system(size: 36))
+                )
+            
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.name)
+                    .font(.headline)
+                
+                Text("$\(item.price, specifier: "%.2f")")
+                    .font(.subheadline)
+                    .foregroundColor(.green)
+                    .fontWeight(.semibold)
+                
+                HStack {
+                    Button(action: {
+                        if item.quantity > 1 {
+                            onQuantityChange(item.quantity - 1)
+                        }
+                    }) {
+                        Image(systemName: "minus.circle.fill")
+                            .foregroundColor(.gray)
+                    }
+                    
+                    Text("\(item.quantity)")
+                        .font(.headline)
+                        .frame(minWidth: 30)
+                    
+                    Button(action: {
+                        onQuantityChange(item.quantity + 1)
+                    }) {
+                        Image(systemName: "plus.circle.fill")
+                            .foregroundColor(.green)
+                    }
+                }
+            }
+            
+            Spacer()
+            
+            Button(action: onRemove) {
+                Image(systemName: "trash")
+                    .foregroundColor(.red)
+            }
+        }
+        .padding(.horizontal)
+    }
+}
+
+struct ProfileView: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 25) {
+                // Profile Header
+                VStack(spacing: 15) {
+                    Image(systemName: "person.circle.fill")
+                        .resizable()
+                        .frame(width: 100, height: 100)
+                        .foregroundColor(.green)
+                    
+                    Text("chamsou laidani")
+                        .font(.title2)
+                        .fontWeight(.bold)
+                    
+                    Text("Premium Member")
+                        .font(.subheadline)
+                        .foregroundColor(.green)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 5)
+                        .background(Color.green.opacity(0.1))
+                        .cornerRadius(20)
+                }
+                .padding(.top)
+                
+                // Menu Items
+                VStack(spacing: 0) {
+                    ProfileMenuItem(icon: "creditcard", title: "Payment Methods")
+                    ProfileMenuItem(icon: "shippingbox", title: "Order History")
+                    ProfileMenuItem(icon: "heart.fill", title: "Favorites")
+                    ProfileMenuItem(icon: "gearshape.fill", title: "Settings")
+                    ProfileMenuItem(icon: "questionmark.circle", title: "Help & Support")
+                }
+                .background(Color(.systemGray6))
+                .cornerRadius(12)
+                .padding(.horizontal)
+                
+                // App Info
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("App Information")
+                        .font(.headline)
+                        .padding(.horizontal)
+                    
+                    VStack(spacing: 0) {
+                        InfoRow(title: "Version", value: "1.0.0")
+                        InfoRow(title: "Build", value: "16.2")
+                        InfoRow(title: "Developer", value: "Fructus Inc.")
+                    }
+                    .background(Color(.systemGray6))
+                    .cornerRadius(12)
+                    .padding(.horizontal)
+                }
+                
+                Spacer()
+            }
+            .padding(.vertical)
+        }
+        .navigationBarTitle("Profile", displayMode: .inline)
+    }
+}
+
+struct ProfileMenuItem: View {
+    let icon: String
+    let title: String
+    
+    var body: some View {
+        HStack {
+            Image(systemName: icon)
+                .foregroundColor(.green)
+                .frame(width: 24)
+            
+            Text(title)
+                .foregroundColor(.primary)
+            
+            Spacer()
+            
+            Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundColor(.gray)
+        }
+        .padding()
+        .background(Color.white)
+        .overlay(
+            Divider()
+                .padding(.leading, 40),
+            alignment: .bottom
+        )
+    }
+}
+
+struct InfoRow: View {
+    let title: String
+    let value: String
+    
+    var body: some View {
+        HStack {
+            Text(title)
+                .foregroundColor(.gray)
+            
+            Spacer()
+            
+            Text(value)
+                .foregroundColor(.primary)
+        }
+        .padding()
+        .background(Color.white)
+        .overlay(
+            Divider()
+                .padding(.leading, 40),
+            alignment: .bottom
+        )
+    }
+}
+
+struct FeaturedFruitCard: View {
+    let fruit: Fruit
+    @State private var showDetails = false
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            RoundedRectangle(cornerRadius: 15)
+                .fill(Color.green.opacity(0.1))
+                .frame(width: 200, height: 120)
+                .overlay(
+                    Text(fruit.emoji)
+                        .font(.system(size: 40))
+                )
+                .onLongPressGesture {
+                    showDetails = true
+                }
+                .sheet(isPresented: $showDetails) {
+                    VStack(spacing: 20) {
+                        Text(fruit.emoji)
+                            .font(.system(size: 60))
+                        Text(fruit.name)
+                            .font(.title)
+                            .fontWeight(.bold)
+                        Text("Description")
+                            .font(.headline)
+                        Text(fruit.description)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                        Text("Usefulness")
+                            .font(.headline)
+                        Text(fruit.benefits)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                        Button("Close") {
+                            showDetails = false
+                        }
+                        .padding(.top)
+                    }
+                    .padding()
+                }
+            
+            Text(fruit.name)
+                .font(.headline)
+            
+            Text(fruit.description)
+                .font(.caption)
+                .foregroundColor(.gray)
+                .lineLimit(2)
+            
+            Text("$\(fruit.price, specifier: "%.2f")")
+                .font(.headline)
+                .foregroundColor(.green)
+        }
+        .padding()
+        .background(Color.white)
+        .cornerRadius(15)
+        .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+    }
+}
+
+struct FruitCard: View {
+    let fruit: Fruit
+    @Binding var isLiked: Bool
+    var onAdd: (Fruit) -> Void
+    
+    @State private var showDetails = false
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Spacer()
+                Button(action: {
+                    isLiked.toggle()
+                }) {
+                    Image(systemName: isLiked ? "heart.circle.fill" : "heart.circle")
+                        .foregroundColor(isLiked ? .red : .gray)
+                        .padding(6)
+                        .background(.thinMaterial)
+                        .clipShape(Circle())
+                }
+            }
+            
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.green.opacity(0.1))
+                .frame(height: 100)
+                .overlay(
+                    Text(fruit.emoji)
+                        .font(.system(size: 30))
+                )
+                .onLongPressGesture {
+                    showDetails = true
+                }
+                .sheet(isPresented: $showDetails) {
+                    VStack(spacing: 20) {
+                        Text(fruit.emoji)
+                            .font(.system(size: 60))
+                        Text(fruit.name)
+                            .font(.title)
+                            .fontWeight(.bold)
+                        Text("Description")
+                            .font(.headline)
+                        Text(fruit.description)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                        Text("Usefulness")
+                            .font(.headline)
+                        Text(fruit.benefits)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                        Button("Close") {
+                            showDetails = false
+                        }
+                        .padding(.top)
+                    }
+                    .padding()
+                }
+            
+            Text(fruit.name)
+                .font(.headline)
+            
+            Text(fruit.description)
+                .font(.caption)
+                .foregroundColor(.gray)
+                .lineLimit(2)
+            
+            HStack {
+                Text("$\(fruit.price, specifier: "%.2f")")
+                    .font(.headline)
+                    .foregroundColor(.green)
+                
+                Spacer()
+                
+                Button(action: { onAdd(fruit) }) {
+                    Image(systemName: "plus.circle.fill")
+                        .foregroundColor(.green)
+                        .font(.title2)
+                }
+            }
+        }
+        .padding()
+        .background(Color.white)
+        .cornerRadius(15)
+        .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+    }
+}
+
+struct CardEntryView: View {
+    @Binding var cardHolder: String
+    @Binding var cardNumber: String
+    @Binding var cardExpiry: String
+    @Binding var cardCVV: String
+    var onCancel: () -> Void
+    var onConfirm: () -> Void
+
+    @State private var showValidation = false
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section(header: Text("Cardholder")) {
+                    TextField("Full name", text: $cardHolder)
+                        .textContentType(.name)
+                        .autocapitalization(.words)
+                }
+                Section(header: Text("Card details")) {
+                    TextField("Card number", text: $cardNumber)
+                        .keyboardType(.numberPad)
+                    HStack {
+                        TextField("MM/YY", text: $cardExpiry)
+                            .keyboardType(.numbersAndPunctuation)
+                        TextField("CVV", text: $cardCVV)
+                            .keyboardType(.numberPad)
+                    }
+                }
+                if showValidation {
+                    Text("Please fill all fields correctly.")
+                        .foregroundColor(.red)
+                }
+            }
+            .navigationTitle("Payment Details")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Confirm") {
+                        if validate() { onConfirm() } else { showValidation = true }
+                    }
+                }
+            }
+        }
+    }
+
+    private func validate() -> Bool {
+        // Very basic validation
+        !cardHolder.trimmingCharacters(in: .whitespaces).isEmpty &&
+        cardNumber.replacingOccurrences(of: " ", with: "").count >= 12 &&
+        cardExpiry.count >= 4 &&
+        cardCVV.count >= 3
+    }
+}
+
+// Data Models
+struct Fruit: Identifiable {
+    let id = UUID()
+    let name: String
+    let description: String
+    let price: Double
+    let emoji: String
+    let benefits: String
+}
+
+struct BagItem: Identifiable {
+    let id: Int
+    let name: String
+    let price: Double
+    let image: String
+    var quantity: Int
+    let emoji: String
+}
+
+// Sample Data
+let featuredFruits = [
+    Fruit(name: "Lime", description: "A small, bright‑green citrus known for its zesty aroma and tangy juice. Limes add freshness to drinks and dishes and are valued in many cuisines.", price: 4.99, emoji: "🍈", benefits: "Excellent source of vitamin C and antioxidants that support immunity and skin health. The citric acid may aid iron absorption and help with digestion."),
+    Fruit(name: "Pomegranate", description: "A round fruit filled with jewel‑like arils that burst with sweet‑tart juice. Revered since ancient times for flavor and symbolism.", price: 8.99, emoji: "🍊", benefits: "Exceptionally rich in polyphenol antioxidants that help combat oxidative stress and support heart health. May help reduce inflammation and maintain healthy blood pressure."),
+    Fruit(name: "Blueberry", description: "Small, deep‑blue berries with a sweet flavor and gentle tart finish. Enjoyed fresh, in smoothies, or baked goods.", price: 12.99, emoji: "🫐", benefits: "Packed with anthocyanins and vitamin C to support brain function, memory, and immune health. Antioxidants help protect cells from oxidative damage.")
+]
+
+let allFruits = [
+    Fruit(name: "Pomegranate", description: "A round fruit filled with jewel‑like arils that burst with sweet‑tart juice. Revered since ancient times for flavor and symbolism.", price: 8.99, emoji: "🍊", benefits: "Exceptionally rich in polyphenol antioxidants that help combat oxidative stress and support heart health. May help reduce inflammation and maintain healthy blood pressure."),
+    Fruit(name: "Mango", description: "A fragrant tropical fruit with creamy, juicy flesh and a balance of sweetness and acidity. Delicious fresh or in smoothies and salads.", price: 6.99, emoji: "🥭", benefits: "High in vitamins A and C to support immunity, skin, and eye health. Contains fiber that aids digestion and promotes satiety."),
+    Fruit(name: "Lime", description: "A small, bright‑green citrus known for its zesty aroma and tangy juice. Limes add freshness to drinks and dishes and are valued in many cuisines.", price: 4.99, emoji: "🍈", benefits: "Excellent source of vitamin C and antioxidants that support immunity and skin health. The citric acid may aid iron absorption and help with digestion."),
+    Fruit(name: "Watermelon", description: "A refreshing summer fruit with crisp, juicy flesh and a naturally sweet taste. Perfect for hot days and hydrating snacks.", price: 7.99, emoji: "🍉", benefits: "Very hydrating due to high water content and provides lycopene, an antioxidant linked to heart health and skin protection."),
+    Fruit(name: "Grapefruit", description: "A tangy, slightly bitter citrus with a bright aroma and juicy segments. Enjoyed at breakfast or in salads.", price: 5.99, emoji: "🍊", benefits: "Rich in vitamin C and antioxidants. May support metabolic health; check for medication interactions before frequent consumption."),
+    Fruit(name: "Lemon", description: "A classic citrus with a vibrant fragrance and sharp acidity. Enhances flavor in drinks, marinades, and desserts.", price: 3.99, emoji: "🍋", benefits: "High in vitamin C; may support immune function and aid digestion. Lemon’s acidity can help enhance iron absorption from plant foods."),
+    Fruit(name: "Strawberry", description: "Sweet, aromatic berries with a bright red color and tender texture. Delicious fresh or in desserts.", price: 9.99, emoji: "🍓", benefits: "Provides vitamin C, manganese, and fiber. Antioxidants may support heart health and help reduce oxidative stress."),
+    Fruit(name: "Blueberry", description: "Small, deep‑blue berries with a sweet flavor and gentle tart finish. Enjoyed fresh, in smoothies, or baked goods.", price: 12.99, emoji: "🫐", benefits: "Packed with anthocyanins and vitamin C to support brain function, memory, and immune health. Antioxidants help protect cells from oxidative damage."),
+    Fruit(name: "Apple", description: "Crisp and refreshing with a balance of sweetness and acidity. Great for snacking, baking, and salads.", price: 3.49, emoji: "🍎", benefits: "Naturally rich in fiber (especially pectin) which supports digestion and heart health. Contains antioxidants that may help reduce inflammation."),
+    Fruit(name: "Banana", description: "Soft, sweet, and convenient with a creamy texture. A versatile snack or smoothie base.", price: 2.49, emoji: "🍌", benefits: "Provides potassium for heart and muscle function, vitamin B6 for metabolism, and fiber to support digestive health."),
+    Fruit(name: "Orange", description: "A juicy citrus with a bright, sweet flavor and refreshing aroma. Commonly enjoyed fresh or as juice.", price: 3.29, emoji: "🍊", benefits: "Excellent source of vitamin C to support immune defense and skin health, plus flavonoids with antioxidant properties."),
+    Fruit(name: "Mandarin", description: "Small, easy‑to‑peel citrus with tender, sweet segments. A kid‑friendly snack.", price: 3.19, emoji: "🍊", benefits: "Provides vitamin C and hydration. Gentle on the stomach and convenient for on‑the‑go nutrition."),
+    Fruit(name: "Pear", description: "Juicy and delicate with a buttery texture when ripe. Enjoyed fresh, poached, or baked.", price: 3.59, emoji: "🍐", benefits: "High in dietary fiber to support digestive regularity and fullness. Provides vitamin C and beneficial plant compounds."),
+    Fruit(name: "Grapes", description: "Snackable clusters with a juicy bite and natural sweetness. Great fresh or frozen.", price: 4.99, emoji: "🍇", benefits: "Contain polyphenol antioxidants that may support heart health and healthy blood flow. Provide hydration and quick energy."),
+    Fruit(name: "Peach", description: "Soft, fragrant stone fruit with juicy, sweet flesh. Delicious fresh or grilled.", price: 4.49, emoji: "🍑", benefits: "Provides vitamins A and C and beneficial plant compounds; supports skin health and hydration."),
+    Fruit(name: "Apricot", description: "Tangy‑sweet stone fruit with velvety skin and a delicate aroma. Enjoyed fresh or dried.", price: 4.29, emoji: "🍑", benefits: "Rich in beta‑carotene (vitamin A precursor) to support eye and skin health, plus fiber for digestion."),
+    Fruit(name: "Cherry", description: "Bright, juicy stone fruit with a sweet flavor and subtle tartness. A seasonal favorite.", price: 5.99, emoji: "🍒", benefits: "Contains anthocyanins and melatonin; may help reduce inflammation and support sleep quality."),
+    Fruit(name: "Melon", description: "Refreshing and light with a clean, sweet taste. Great for hydration and fruit salads.", price: 5.49, emoji: "🍈", benefits: "Hydrating fruit providing vitamins A and C; supports skin health and immune function."),
+    Fruit(name: "Pineapple", description: "Tropical fruit with a vibrant aroma and juicy, sweet‑tart flesh. Excellent in salsas and desserts.", price: 6.49, emoji: "🍍", benefits: "Contains bromelain, an enzyme that may aid digestion and help reduce inflammation. Provides vitamin C and manganese."),
+    Fruit(name: "Papaya", description: "Creamy, mildly sweet tropical fruit with orange flesh and edible seeds. Great in salads and smoothies.", price: 5.99, emoji: "🧡", benefits: "Provides enzymes like papain that can aid digestion, plus vitamin C and folate for overall wellness."),
+    Fruit(name: "Blackberry", description: "Bold, juicy berries with a deep color and bright, tangy flavor. Tasty fresh or in jams.", price: 6.99, emoji: "🫐", benefits: "High in antioxidants and fiber; supports digestive health and may help combat oxidative stress."),
+    Fruit(name: "Raspberry", description: "Delicate berries with a fragrant aroma and balanced sweet‑tart taste. Excellent in yogurt or desserts.", price: 6.99, emoji: "🍓", benefits: "Provides fiber and vitamin C; antioxidants may support heart health and reduce inflammation."),
+    Fruit(name: "Coconut", description: "Rich, tropical drupe with a hard shell and mildly sweet white flesh. Used fresh or as milk and oil.", price: 4.99, emoji: "🥥", benefits: "Contains healthy fats that provide sustained energy. Also offers manganese and fiber."),
+    Fruit(name: "Kiwi", description: "Tangy, vibrant green fruit with tiny seeds and a juicy bite. Adds zing to salads and desserts.", price: 3.99, emoji: "🥝", benefits: "Excellent source of vitamin C and K; may support immune function and healthy collagen formation."),
+    Fruit(name: "Avocado", description: "Creamy, versatile fruit with a mild, buttery flavor. Perfect for toast, salads, and smoothies.", price: 2.99, emoji: "🥑", benefits: "Rich in heart‑healthy monounsaturated fats, potassium, and fiber; supports satiety and cardiovascular health.")
+]
+
+
+
+#Preview {
+    ContentView()
+}
+
